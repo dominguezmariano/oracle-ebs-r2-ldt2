@@ -34,6 +34,7 @@ class LdtGenerator:
         self._parser = LctParser()
         self._lct_cache = {}
         self._strict = False
+        self._empty_refs = False
 
     # ------------------------------------------------------------------
     # Public API
@@ -41,7 +42,8 @@ class LdtGenerator:
 
     def generate(self, lct_filename: str, root_params: dict,
                  connection, language: str = 'US',
-                 primary_entity: str = None, deep_references: bool = False) -> str:
+                 primary_entity: str = None, deep_references: bool = False,
+                 file_header: bool = False, empty_refs: bool = False) -> str:
         """
         Return LDT file content as a string.
 
@@ -52,18 +54,27 @@ class LdtGenerator:
         # Formato "estricto" (escapado, continuación en columna 0, blancos con sangría)
         # solo para LCTs multi-objeto; el modo clásico queda exactamente como antes.
         self._strict = bool(primary_entity)
+        # empty_refs: emitir `CAMPO = ""` tambien cuando un REFERENCES no tiene valor
+        # (asi lo escribe FNDLOAD en afffload.lct / DFF: FLEX_VALUE_SET_NAME = "").
+        self._empty_refs = empty_refs
         lct_data = self._load_lct(lct_filename, primary_entity)
         self._set_nls(connection, language)
         source_db = self._get_db_name(connection)
 
+        # file_header: cabecera completa de FNDLOAD (línea `# dbdrv:` del COMMENT del LCT y
+        # `#RELEASE_NAME`), como en los .prs reales. Solo se usa para FORMPERS.
+        dbdrv = [f'# {lct_data["dbdrv"]}'] if file_header and lct_data.get('dbdrv') else []
+        release = self._get_release_name(connection) if file_header else ''
         lines = [
             '# $Header$',
             '',
+            *dbdrv,
             f'LANGUAGE = "{language}"',
             f'LDRCONFIG = "{lct_data["ldrconfig"]}"',
             '',
             f'#Source Database {source_db}',
             '',
+            *([f'#RELEASE_NAME {release}', ''] if release else []),
             '# -- Begin Entity Definitions -- ',
             '',
             lct_data['define_block'],
@@ -141,6 +152,18 @@ class LdtGenerator:
             pass
         return 'UNKNOWN'
 
+    def _get_release_name(self, conn) -> str:
+        """Release de EBS (ej. 12.1.3) para la línea #RELEASE_NAME."""
+        try:
+            with conn.cursor() as cur:
+                cur.execute("SELECT release_name FROM fnd_product_groups WHERE ROWNUM = 1")
+                row = cur.fetchone()
+                if row and row[0]:
+                    return str(row[0])
+        except Exception:
+            pass
+        return ''
+
     def _set_nls(self, conn, language_code: str):
         """Set session NLS based on FND_LANGUAGES."""
         try:
@@ -212,8 +235,17 @@ class LdtGenerator:
                 field_col_map = self._build_field_col_map(entity, sql_cols, lct_data)
 
             key_vals = [str(v or '') for v in self._key_values(entity, row)]
-            begin_keys = ' '.join(f'"{v}"' for v in key_vals)
-            lines.append(f'{prefix}BEGIN {entity.name} {begin_keys}'.rstrip())
+            begin_line = f'{prefix}BEGIN {entity.name}'
+            for v in key_vals:
+                tok = f'"{v}"'
+                # FNDLOAD parte la linea BEGIN: una clave que pasaria de 80 columnas va en
+                # una linea nueva que empieza con un espacio.
+                if self._strict and len(begin_line) + 1 + len(tok) > 80:
+                    lines.append(begin_line.rstrip())
+                    begin_line = ' ' + tok
+                else:
+                    begin_line += ' ' + tok
+            lines.append(begin_line.rstrip())
 
             for fdef in entity.non_key_fields:
                 cols = field_col_map.get(fdef.name, [])
@@ -221,7 +253,7 @@ class LdtGenerator:
                     vals = [str(row.get(c) or '') for c in cols]
                     if ref_sink is not None:
                         ref_sink.append((fdef.ref_entity, tuple(vals)))
-                    if self._strict and not any(vals):
+                    if self._strict and not any(vals) and not self._empty_refs:
                         continue    # referencia sin ningún valor: FNDLOAD no la emite
                     val_str = ' '.join(f'"{v}"' for v in vals)
                     lines.append(f'{prefix}  {fdef.name} = {val_str}')
@@ -237,8 +269,14 @@ class LdtGenerator:
 
             for child in entity.children:
                 child_bind = dict(bind_vars)
-                for fdef, kval in zip(entity.key_fields, self._key_values(entity, row)):
+                cols = list(row.keys())
+                for i, (fdef, kval) in enumerate(zip(entity.key_fields,
+                                                     self._key_values(entity, row))):
                     child_bind[fdef.name] = kval
+                    if fdef.name not in row and i < len(cols):
+                        # la KEY va con alias en el SQL (ACTION_ID -> ACTIONS_ID): el hijo
+                        # usa el alias como bind (:ACTIONS_ID)
+                        child_bind[cols[i]] = kval
 
                 child_lines = self._fetch_entity(child, lct_data, child_bind, conn, indent + 1,
                                                  ref_sink=ref_sink)
@@ -383,6 +421,16 @@ class LdtGenerator:
         Map each non-KEY DEFINE field to its SQL column(s) by position.
         REFERENCES fields consume N columns (one per key of the referenced entity).
         """
+        # Si el SQL no sigue el orden del DEFINE (ej. FND_FORM_CUSTOM_ACTIONS: RULE_ID, una
+        # KEY, va en medio de las columnas BASE) pero TODAS las columnas no-KEY existen por
+        # nombre, se mapea por nombre; si no, por posición como siempre.
+        nk = entity.non_key_fields
+        if nk and all(f.datatype != 'REFERENCES' and f.name in sql_cols for f in nk):
+            return {f.name: [f.name] for f in nk}
+        return self._build_field_col_map_positional(entity, sql_cols, lct_data)
+
+    def _build_field_col_map_positional(self, entity: EntityDef, sql_cols: list,
+                                        lct_data: dict) -> dict:
         col_idx = len(entity.key_fields)
         result = {}
         for fdef in entity.non_key_fields:

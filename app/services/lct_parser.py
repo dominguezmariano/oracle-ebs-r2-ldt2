@@ -56,6 +56,7 @@ class LctParser:
                     primary_entity = name
         return {
             'ldrconfig': self._extract_ldrconfig(content, filename),
+            'dbdrv': self._extract_dbdrv(content),
             'entities': entities,
             'root_entities': root_entities,
             'downloads': downloads,
@@ -72,6 +73,12 @@ class LctParser:
     def _extract_ldrconfig(self, content: str, filename: str) -> str:
         m = re.search(r'\$Header:\s+(\S+\.lct\s+[\d.]+)', content)
         return m.group(1) if m else filename
+
+    @staticmethod
+    def _extract_dbdrv(content: str) -> str:
+        """Texto de `COMMENT = "dbdrv: ..."` (FNDLOAD lo vuelca como `# dbdrv: ...`)."""
+        m = re.search(r'^COMMENT\s*=\s*"(dbdrv:[^"]*)"', content, re.MULTILINE)
+        return m.group(1) if m else ''
 
     def _parse_defines(self, content: str):
         """Return (entities_dict, root_entities_list)."""
@@ -120,11 +127,14 @@ class LctParser:
             downloads[m.group(1)] = m.group(2).strip()
         return downloads
 
-    def _reorder_block_children(self, lines: list, dl_order: list) -> list:
+    def _reorder_block_children(self, lines: list, dl_order: list,
+                                by_definition: bool = False) -> list:
         """
         Reorder immediate nested DEFINE sub-blocks within a DEFINE block's lines
         so they appear in REVERSE DOWNLOAD order (later-downloaded child first).
         Applies recursively to each nested block's own children.
+        by_definition (modo primaria): FNDLOAD escribe los hijos en orden inverso al del
+        DEFINE del LCT (coincide con el orden de DOWNLOAD salvo en afscprof.lct).
         """
         if not lines:
             return lines
@@ -159,7 +169,8 @@ class LctParser:
                     depth -= 1
                     if depth == 0:
                         # Recurse into this nested block before storing
-                        reordered = self._reorder_block_children(cur_block, dl_order)
+                        reordered = self._reorder_block_children(cur_block, dl_order,
+                                                                 by_definition)
                         nested.append((cur_name, reordered))
                         cur_name = None
                         cur_block = []
@@ -174,7 +185,10 @@ class LctParser:
             except ValueError:
                 return len(dl_order)
 
-        nested_sorted = sorted(nested, key=lambda x: _dl_pos(x[0]), reverse=True)
+        if by_definition:
+            nested_sorted = list(reversed(nested))
+        else:
+            nested_sorted = sorted(nested, key=lambda x: _dl_pos(x[0]), reverse=True)
 
         # Reassemble: field lines first, then sorted nested blocks (blank line between)
         new_body = list(field_lines)
@@ -247,7 +261,7 @@ class LctParser:
         dl_order = list(downloads.keys()) if downloads else []
         if dl_order:
             top_blocks = {
-                name: self._reorder_block_children(blk, dl_order)
+                name: self._reorder_block_children(blk, dl_order, only_reachable)
                 for name, blk in top_blocks.items()
             }
 
@@ -318,6 +332,8 @@ class LctParser:
                 continue
             m = re.match(r'^END\s+(\w+)', s)
             if m:
+                if out and out[-1] == '':
+                    out.pop()      # FNDLOAD no deja blancos antes de un END
                 indent = stack.pop()[0] if stack else 0
                 out.append(' ' * indent + f'END {m.group(1)}')
                 continue
@@ -325,6 +341,15 @@ class LctParser:
             m = re.match(r'^(KEY|BASE|TRANS|CTX)\s+(\w+)\s+(.*)$', s)
             if m:
                 kind, name, rest = m.group(1), m.group(2), m.group(3).strip()
+                # KEY X REFERENCES E AS a, b: una KEY por alias, con el tipo de cada KEY de E
+                multi = re.match(r'REFERENCES\s+(\w+)\s+AS\s+(\w+(?:\s*,\s*\w+)+)\s*$', rest)
+                if kind == 'KEY' and multi and multi.group(1) in entities:
+                    aliases = [a.strip() for a in multi.group(2).split(',')]
+                    keys = entities[multi.group(1)].key_fields
+                    if len(keys) == len(aliases):
+                        for a, kf in zip(aliases, keys):
+                            out.append('  ' * depth + f'{kind:<6}{a:<32}{kf.datatype}'.rstrip())
+                        continue
                 rest = re.sub(r'\s+AS\s+\w+\s*$', '', rest)
                 ref = re.match(r'REFERENCES\s+(\w+)$', rest)
                 if kind == 'KEY' and ref and ref.group(1) in entities:

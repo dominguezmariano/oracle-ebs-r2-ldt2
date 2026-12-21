@@ -591,7 +591,9 @@ async function generarLdt() {
     const url  = URL.createObjectURL(blob);
     const a    = document.createElement('a');
     a.href     = url;
-    a.download = 'ldt_generados.zip';
+    const d = new Date(), p = n => String(n).padStart(2, '0');
+    a.download = 'ldt_generados' + p(d.getDate()) + p(d.getMonth() + 1) + d.getFullYear()
+               + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) + '.zip';
     a.click();
     URL.revokeObjectURL(url);
   } catch (e) {
