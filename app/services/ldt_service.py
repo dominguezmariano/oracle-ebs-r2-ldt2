@@ -33,6 +33,7 @@ ADDITIONAL_HINTS = {
                            "Mostrar valores (Y/N)", "Valor del profile"],
     "REQUESTGRPU":        ["Tipo de unidad (P/S/A)", "Nombre programa/set", "", ""],
     "DESCFLEXS_CTXT":     ["Context Code", "", "", ""],
+    "XDOTMLP":            ["App del Template (opcional)", "Template Code (opcional)", "", ""],
     "DESCFLEXS_CTXT_ATT": ["Context Code", "End User Column", "Application Column", "Column Seq Num"],
 }
 
@@ -48,6 +49,7 @@ ADDITIONAL_HINTS = {
 #   %FORM_NAME%       → item['ADDITIONAL_2']  (FORMPERS)
 #   %CONTEXT_CODE%    → item['ADDITIONAL_1']  (DESCFLEXS_CTXT_ATT)
 #   %END_USER_COLNAME%→ item['ADDITIONAL_2']  (DESCFLEXS_CTXT_ATT)
+#   %TMPL_APP_SHORT_NAME% / %TEMPLATE_CODE% → ADDITIONAL_1 / ADDITIONAL_2  (XDOTMLP)
 #   %APPL_COL_NAME%   → item['ADDITIONAL_3']  (DESCFLEXS_CTXT_ATT)
 #   %PROFILE_KEY%     → hash corto de ADDITIONAL_1..4 (nombres de archivo únicos por filtros)
 #   %LEV% / %LEV_NAME% / %PROFILE_VALUES% → ADDITIONAL_1 / 2 / 3 (PROFILES)
@@ -111,6 +113,9 @@ def _reemplazar(texto: str, item: dict, ambiente: Ambiente,
         "%PROFILE_KEY%":     profile_key(item),
         "%FILTER_KEY%":      profile_key(item),
         # REQUESTGRPU: tipo de unidad=ADD1, nombre de programa/set=ADD2
+        # XDOTMLP: app del template=ADD1, template code=ADD2
+        "%TMPL_APP_SHORT_NAME%": item.get("ADDITIONAL_1") or "",
+        "%TEMPLATE_CODE%":   item.get("ADDITIONAL_2") or "",
         "%UNIT_TYPE%":       item.get("ADDITIONAL_1") or "",
         "%UNIT_NAME%":       item.get("ADDITIONAL_2") or "",
         "%LEV%":             item.get("ADDITIONAL_1") or "",

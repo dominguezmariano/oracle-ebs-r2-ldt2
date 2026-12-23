@@ -356,6 +356,8 @@ class LctParser:
                     keys = entities[ref.group(1)].key_fields
                     if len(keys) == 1:
                         rest = keys[0].datatype
+                if rest == 'NUMBER':
+                    rest = 'NUMBER(22)'     # FNDLOAD escribe la precision por defecto
                 out.append('  ' * depth + f'{kind:<6}{name:<32}{rest}'.rstrip())
                 continue
             out.append('  ' * depth + s)

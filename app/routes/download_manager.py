@@ -52,6 +52,9 @@ _TYPE_PRIMARY_ENTITY = {
     'PROFILES':         'PROFILE',
     'REQUESTGRPU':      'REQUEST_GROUP',
     'REQUESTGRP':       'REQUEST_GROUP',
+    'KEYFLEXS':         'KEY_FLEX',
+    'FUNCTIONS':        'FUNCTION',
+    'XDOTMLP':          'XDO_DS_DEFINITIONS',
 }
 
 # Tipos que FNDLOAD descarga en UN solo archivo (sin sufijo ni corrida por idioma).
@@ -60,7 +63,7 @@ _TYPE_PRIMARY_ENTITY = {
 _TYPE_SINGLE_FILE = {'FORMPERS': 'ESA'}
 
 # Tipos que llevan la cabecera completa de FNDLOAD (# dbdrv + #RELEASE_NAME).
-_TYPE_FILE_HEADER = {'FORMPERS', 'MENU_ENTRY', 'DESCFLEXS_CTXT_ATT', 'DESCFLEXS_CTXT', 'PROFILES', 'REQUESTGRPU', 'REQUESTGRP', 'REQSETLNK'}
+_TYPE_FILE_HEADER = {'FORMPERS', 'MENU_ENTRY', 'DESCFLEXS_CTXT_ATT', 'DESCFLEXS_CTXT', 'PROFILES', 'REQUESTGRPU', 'REQUESTGRP', 'REQSETLNK', 'KEYFLEXS', 'FUNCTIONS', 'XDOTMLP'}
 
 # Tipos que generan varios archivos por idioma, uno por cada entidad raiz de las sentencias
 # FNDLOAD de la plantilla (parametro_5 = entidad, parametro_4 = nombre del archivo).
@@ -68,7 +71,7 @@ _TYPE_FILE_HEADER = {'FORMPERS', 'MENU_ENTRY', 'DESCFLEXS_CTXT_ATT', 'DESCFLEXS_
 _TYPE_MULTI_ENTITY = {'REQSETLNK'}
 
 # Tipos donde FNDLOAD escribe `CAMPO = ""` para los REFERENCES vacios.
-_TYPE_EMPTY_REFS = {'DESCFLEXS_CTXT_ATT', 'DESCFLEXS_CTXT'}
+_TYPE_EMPTY_REFS = {'DESCFLEXS_CTXT_ATT', 'DESCFLEXS_CTXT', 'KEYFLEXS'}
 
 _TYPE_KEY_MAP['FNDMSGS'] = {
     # afmdmsg.lct: FND_NEW_MESSAGES APPLICATION_SHORT_NAME="%APPL_SHORT_NAME%" MESSAGE_NAME="%OBJECT_NAME%"
@@ -79,7 +82,7 @@ _TYPE_KEY_MAP['FNDMSGS'] = {
 # Tipos cuyo archivo incluye el cierre transitivo de referencias (menú -> submenús ->
 # funciones -> forms), cada objeto antes de quien lo referencia.
 # DESCFLEXS_CTXT_ATT: los segmentos pueden referenciar value sets (se emiten antes del DFF).
-_TYPE_DEEP_REFERENCES = {'MENU', 'MENU_ENTRY', 'DESCFLEXS_CTXT_ATT', 'DESCFLEXS_CTXT'}
+_TYPE_DEEP_REFERENCES = {'MENU', 'MENU_ENTRY', 'DESCFLEXS_CTXT_ATT', 'DESCFLEXS_CTXT', 'KEYFLEXS', 'FUNCTIONS'}
 
 _TYPE_KEY_MAP['MENU'] = {
     # afsload.lct: MENU MENU_NAME="%OBJECT_NAME%" (igual que la plantilla FNDLOAD).
@@ -168,6 +171,34 @@ _TYPE_KEY_MAP['REQSETLNK'] = {
     'REQUEST_SET_NAME': 'OBJ_TYPE',
     'STAGE_NAME': None,
     'SEQUENCE': None,
+}
+
+_TYPE_KEY_MAP['FUNCTIONS'] = {
+    # afsload.lct: FUNCTION FUNC_APP_SHORT_NAME="%APPL_SHORT_NAME%" FUNCTION_NAME="%OBJECT_NAME%"
+    'FUNC_APP_SHORT_NAME': 'APP_SHORT_NAME',
+    'FUNCTION_NAME': 'OBJ_TYPE',
+}
+
+_TYPE_KEY_MAP['XDOTMLP'] = {
+    # xdotmpl.lct: XDO_DS_DEFINITIONS APPLICATION_SHORT_NAME="%APPL_SHORT_NAME%"
+    #   DATA_SOURCE_CODE="%OBJECT_NAME%" TMPL_APP_SHORT_NAME="%TMPL_APP_SHORT_NAME%"
+    #   TEMPLATE_CODE="%TEMPLATE_CODE%". Hints: ADDITIONAL_1 = app del template,
+    # ADDITIONAL_2 = template code; vacios = sin filtro (todos los templates del data source).
+    'APPLICATION_SHORT_NAME': 'APP_SHORT_NAME',
+    'DATA_SOURCE_CODE': 'OBJ_TYPE',
+    'TMPL_APP_SHORT_NAME': 'ADDITIONAL_1',
+    'TEMPLATE_CODE': 'ADDITIONAL_2',
+    'ACTIVE_ONLY': None,
+    '_DERIVE': {
+        'TMPL_APP_SHORT_NAME': lambda p: p.get('TMPL_APP_SHORT_NAME') or None,
+        'TEMPLATE_CODE': lambda p: p.get('TEMPLATE_CODE') or None,
+    },
+}
+
+_TYPE_KEY_MAP['KEYFLEXS'] = {
+    # afffload.lct: KEY_FLEX APPLICATION_SHORT_NAME=... ID_FLEX_CODE="%OBJECT_NAME%"
+    'APPLICATION_SHORT_NAME': 'APP_SHORT_NAME',
+    'ID_FLEX_CODE': 'OBJ_TYPE',
 }
 
 _TYPE_KEY_MAP['VALUESETS'] = {
